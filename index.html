@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Bull Kelp Dive</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #02172b; /* Deep clear ocean blue */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(2, 23, 43, 0.7);
+            border: 1px solid rgba(150, 200, 255, 0.15);
+            padding: 20px 25px;
+            border-radius: 8px;
+            backdrop-filter: blur(6px);
+            color: rgba(255, 255, 255, 0.6);
+            pointer-events: none;
+            user-select: none;
+            text-shadow: 0px 2px 4px rgba(0,0,0,0.8);
+            display: none; 
+        }
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 24px;
+            font-weight: 300;
+            letter-spacing: 2px;
+            color: rgba(180, 220, 255, 0.9);
+        }
+        p {
+            margin: 0 0 8px 0;
+            font-size: 12px;
+            letter-spacing: 1px;
+        }
+        .instruction {
+            font-size: 10px;
+            color: rgba(180, 220, 255, 0.6);
+            margin: 0;
+            font-style: italic;
+        }
+        .copyright {
+            margin: 15px 0 0 0;
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.4);
+        }
+        #camera-stats {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(2, 23, 43, 0.7);
+            border: 1px solid rgba(150, 200, 255, 0.15);
+            padding: 15px;
+            border-radius: 8px;
+            backdrop-filter: blur(6px);
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 12px;
+            font-family: monospace;
+            pointer-events: none;
+            user-select: none;
+            text-shadow: 0px 1px 2px rgba(0,0,0,0.8);
+            display: none;
+        }
+        .stat-value {
+            color: #66ccff;
+        }
+    </style>
+    <script src="three.min.js"></script>
+</head>
+<body>
+    <div id="ui">
+        <h1>BULL KELP FOREST</h1>
+        <p>Automated Helical ROV Pattern</p>
+        <p class="instruction">Press Cmd-I (or Ctrl-I) to toggle dialog</p>
+        <p class="copyright">(c)2026 Dr. Bill Kolomyjec. All rights reserved.</p>
+    </div>
+
+    <div id="camera-stats">
+        <strong>ROV TELEMETRY</strong><br><br>
+        Position:<br><span id="cam-pos" class="stat-value"></span><br><br>
+        Target (LookAt):<br><span id="cam-target" class="stat-value"></span>
+    </div>
+
+    <script>
+        // --- Configuration & Setup ---
+        const config = {
+            numKelp: 120, 
+            bladesPerKelp: 8, 
+            bladeSegments: 40, 
+            oceanDepth: 80, 
+            spinePoints: 30, 
+            fieldFrequency: 0.05,
+            currentSpeed: 0.25,
+            // AUV Camera Pattern Settings
+            rovRadius: 55,
+            rovOrbitSpeed: 0.04,
+            rovVerticalSpeed: 0.018
+        };
+
+        // Restore r128-era ("naive") color math. r152+ turned on automatic
+        // color management by default -- hex colors and lighting now get
+        // converted into a linear working space and back, which is more
+        // physically correct but visually flattens hand-tuned hex palettes
+        // like this one's gold/brown/green. Disabling it brings back the
+        // punchier, more contrasty look these colors were tuned against.
+        THREE.ColorManagement.enabled = false;
+
+        const scene = new THREE.Scene();
+        const waterColor = 0x02172b;
+        scene.fog = new THREE.FogExp2(waterColor, 0.012); 
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setClearColor(waterColor);
+        document.body.appendChild(renderer.domElement);
+
+        // Restore r128-era ("legacy") light falloff/intensity math. r155+
+        // made physically-correct lighting the default, which reinterprets
+        // these same intensity/decay numbers (hemiLight 0.2, sunLight 0.6,
+        // spotLight 4.0 with decay 1.5) using real photometric units --
+        // authored for the old model, they render much dimmer under the
+        // new one, which is why the gold/green sunlight contrast washed out.
+        renderer.useLegacyLights = true;
+
+        // --- Realistic Depth Lighting ---
+        // Drastically dimmed the lights to create a true twilight depth
+        const hemiLight = new THREE.HemisphereLight(0x4488cc, 0x010b14, 0.2); 
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xaaccff, 0.6); 
+        sunLight.position.set(15, config.oceanDepth, 15);
+        scene.add(sunLight);
+
+        const spotLight = new THREE.SpotLight(0xfff5cc, 4.0);
+        spotLight.position.set(0, config.oceanDepth, 0);
+        spotLight.angle = Math.PI / 3;
+        spotLight.penumbra = 0.8;
+        spotLight.decay = 1.5;
+        spotLight.distance = 150;
+        scene.add(spotLight);
+
+        // Centralized Floor Physics
+        function getRockHeight(x, z) {
+            return Math.sin(x*0.05)*Math.cos(z*0.05)*4 + Math.sin(x*0.2)*Math.cos(z*0.2)*1.5 - 6.0;
+        }
+
+        // --- Dynamic Shimmering Surface Shader ---
+        const surfaceUniforms = { time: { value: 0.0 } };
+        const surfaceMat = new THREE.ShaderMaterial({
+            uniforms: surfaceUniforms,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float time;
+                varying vec2 vUv;
+                void main() {
+                    float dist = distance(vUv, vec2(0.5));
+                    vec2 uv = vUv * 10.0; 
+                    
+                    float w1 = sin(uv.x * 0.8 + time * 0.5) * cos(uv.y * 0.6 - time * 0.3);
+                    float w2 = sin(uv.y * 1.2 + time * 0.4 + uv.x * 0.4) * cos(uv.x * 0.9 - time * 0.4);
+                    float w3 = sin((uv.x + uv.y) * 0.5 - time * 0.6);
+                    float waves = (w1 + w2 + w3) / 3.0; 
+                    
+                    float ripples = smoothstep(0.2, 0.8, waves);
+                    
+                    float sunCore = 1.0 - smoothstep(0.0, 0.15, dist);
+                    float sunHalo = 1.0 - smoothstep(0.0, 0.5, dist);
+                    
+                    vec3 sunColor = vec3(1.0, 0.95, 0.85);
+                    vec3 rippleColor = vec3(0.5, 0.8, 1.0);
+                    
+                    vec3 color = (sunColor * sunCore * 1.5) + (sunColor * sunHalo * 0.6);
+                    color += rippleColor * ripples * (sunHalo * 2.0 + 0.2);
+                    
+                    float alpha = 1.0 - smoothstep(0.3, 0.5, dist);
+                    // Dimmed surface opacity drastically to maintain murky depth ambiance
+                    gl_FragColor = vec4(color, alpha * 0.15); 
+                }
+            `
+        });
+        
+        const surfaceGeo = new THREE.PlaneGeometry(600, 600);
+        const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
+        surfaceMesh.rotation.x = -Math.PI / 2;
+        surfaceMesh.position.y = config.oceanDepth; 
+        scene.add(surfaceMesh);
+
+        // --- God Rays ---
+        function createGodRays() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 256);
+            grad.addColorStop(0, 'rgba(180, 230, 255, 0.08)'); 
+            grad.addColorStop(0.5, 'rgba(180, 230, 255, 0.02)');
+            grad.addColorStop(1, 'rgba(180, 230, 255, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
+            
+            const tex = new THREE.CanvasTexture(canvas);
+            const rayMat = new THREE.MeshBasicMaterial({
+                map: tex, transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
+            });
+
+            for(let i=0; i<16; i++) {
+                const radiusTop = 5 + Math.random() * 25;
+                const radiusBottom = radiusTop + 15 + Math.random() * 30;
+                const rayGeo = new THREE.CylinderGeometry(radiusTop, radiusBottom, config.oceanDepth + 15, 16, 1, true);
+                const rayMesh = new THREE.Mesh(rayGeo, rayMat);
+                rayMesh.position.y = config.oceanDepth / 2;
+                rayMesh.position.x = (Math.random() - 0.5) * 180;
+                rayMesh.position.z = (Math.random() - 0.5) * 180;
+                rayMesh.rotation.x = (Math.random() - 0.5) * 0.25;
+                rayMesh.rotation.z = (Math.random() - 0.5) * 0.25;
+                scene.add(rayMesh);
+            }
+        }
+        createGodRays();
+
+        // --- Depth Filtered Benthos (Seafloor) ---
+        const floorGeo = new THREE.PlaneGeometry(450, 450, 60, 60);
+        const posAttr = floorGeo.attributes.position;
+        for(let i=0; i<posAttr.count; i++) {
+            let x = posAttr.getX(i);
+            let y = posAttr.getY(i);
+            const rawZ = Math.sin(x*0.05)*Math.cos(y*0.05)*4 + Math.sin(x*0.2)*Math.cos(y*0.2)*1.5 - 4.0;
+            posAttr.setZ(i, rawZ);
+        }
+        floorGeo.computeVertexNormals();
+        const floorMat = new THREE.MeshLambertMaterial({ color: 0x011418, side: THREE.DoubleSide });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = -2; 
+        scene.add(floor);
+
+        const numBoulders = 150;
+        const boulderGeo = new THREE.DodecahedronGeometry(3.0, 1); 
+        const boulderMat = new THREE.MeshLambertMaterial({ color: 0x0a1e1b, roughness: 0.9 }); 
+        const boulderMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, numBoulders);
+        scene.add(boulderMesh);
+
+        const bouldersData = []; // Store to handle occlusion physics
+
+        const numUrchins = 250;
+        const urchinGeo = new THREE.IcosahedronGeometry(1.0, 0); 
+        const urchinMat = new THREE.MeshLambertMaterial({ color: 0x150320 }); 
+        const urchinMesh = new THREE.InstancedMesh(urchinGeo, urchinMat, numUrchins);
+        scene.add(urchinMesh);
+
+        const numStars = 80;
+        const starShape = new THREE.Shape();
+        for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? 1.0 : 0.4; 
+            const a = (i / 10) * Math.PI * 2;
+            if (i === 0) starShape.moveTo(Math.cos(a)*r, Math.sin(a)*r);
+            else starShape.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+        }
+        const extrudeSettings = { depth: 0.25, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.1, bevelThickness: 0.1 };
+        const starGeo = new THREE.ExtrudeGeometry(starShape, extrudeSettings);
+        starGeo.center();
+        const starMat = new THREE.MeshLambertMaterial({ color: 0x6a2515 }); 
+        const starMesh = new THREE.InstancedMesh(starGeo, starMat, numStars);
+        scene.add(starMesh);
+
+        const dummyEnv = new THREE.Object3D();
+
+        // Populate Boulders (Flatter, ellipsoidal, sunk into silt)
+        for(let i=0; i<numBoulders; i++) {
+            const x = (Math.random() - 0.5) * 300;
+            const z = (Math.random() - 0.5) * 300;
+            const y = getRockHeight(x, z);
+            
+            const baseScale = Math.random() * 1.5 + 0.8;
+            const scaleX = baseScale * (1.0 + Math.random());
+            const scaleY = baseScale * (0.3 + Math.random() * 0.4); // Squashed flat
+            const scaleZ = baseScale * (1.0 + Math.random());
+            
+            // Sunk slightly into the procedural floor mesh
+            const posY = y - (3.0 * scaleY) * 0.3; 
+            
+            dummyEnv.position.set(x, posY, z); 
+            dummyEnv.scale.set(scaleX, scaleY, scaleZ);
+            // Randomly rotate yaw, pitch and roll are slightly varied but generally match the flat bottom
+            dummyEnv.rotation.set((Math.random()-0.5)*0.3, Math.random()*Math.PI*2, (Math.random()-0.5)*0.3);
+            dummyEnv.updateMatrix();
+            boulderMesh.setMatrixAt(i, dummyEnv.matrix);
+            
+            bouldersData.push({
+                x: x, 
+                z: z, 
+                y: posY, 
+                radius: Math.max(scaleX, scaleZ) * 3.0 * 0.85, // Coverage area for planting holdfasts
+                height: scaleY * 3.0 
+            });
+        }
+
+        // Unified environment height function so kelp/stars/urchins can spawn ON boulders
+        function getEnvironmentHeight(x, z) {
+            let h = getRockHeight(x, z);
+            for(let i=0; i<bouldersData.length; i++) {
+                const b = bouldersData[i];
+                const dx = x - b.x;
+                const dz = z - b.z;
+                const distSq = dx*dx + dz*dz;
+                
+                if (distSq < b.radius * b.radius) {
+                    const dist = Math.sqrt(distSq);
+                    const heightOffset = Math.cos((dist / b.radius) * (Math.PI / 2)) * b.height;
+                    const top = b.y + heightOffset * 0.85; // Sink slightly to look securely planted
+                    if (top > h) h = top;
+                }
+            }
+            return h;
+        }
+
+        // Populate Urchins directly on the environment terrain (including boulders)
+        for(let i=0; i<numUrchins; i++) {
+            const x = (Math.random() - 0.5) * 250;
+            const z = (Math.random() - 0.5) * 250;
+            const y = getEnvironmentHeight(x, z);
+            const s = Math.random() * 0.5 + 0.3; 
+            dummyEnv.position.set(x, y + s * 0.5, z); 
+            dummyEnv.scale.set(s, s, s);
+            dummyEnv.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, 0);
+            dummyEnv.updateMatrix();
+            urchinMesh.setMatrixAt(i, dummyEnv.matrix);
+        }
+
+        // Populate Starfish directly on the environment terrain
+        for(let i=0; i<numStars; i++) {
+            const x = (Math.random() - 0.5) * 250;
+            const z = (Math.random() - 0.5) * 250;
+            const y = getEnvironmentHeight(x, z);
+            const s = Math.random() * 0.4 + 0.3; 
+            dummyEnv.position.set(x, y + 0.15, z); 
+            dummyEnv.scale.set(s, s, s);
+            dummyEnv.rotation.set(Math.PI / 2, Math.random()*Math.PI, 0); 
+            dummyEnv.updateMatrix();
+            starMesh.setMatrixAt(i, dummyEnv.matrix);
+        }
+
+        // --- Geometries ---
+        function buildBladesGeometry(numKelp, bladesPerKelp, numSegments) {
+            const totalBlades = numKelp * bladesPerKelp;
+            const vertsPerBlade = (numSegments + 1) * 2;
+            const totalVerts = totalBlades * vertsPerBlade;
+            const positions = new Float32Array(totalVerts * 3);
+            const colors = new Float32Array(totalVerts * 3);
+            const indices = [];
+
+            for(let b = 0; b < totalBlades; b++) {
+                const offset = b * vertsPerBlade;
+                for(let s = 0; s < numSegments; s++) {
+                    const r1 = offset + s * 2;
+                    const r2 = offset + (s + 1) * 2;
+                    indices.push(r1, r1+1, r2,  r1+1, r2+1, r2);
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            geo.setIndex(indices);
+            return geo;
+        }
+
+        function buildStipesGeometry(numKelp, numPoints) {
+            const totalVerts = numKelp * numPoints * 4;
+            const positions = new Float32Array(totalVerts * 3);
+            const colors = new Float32Array(totalVerts * 3);
+            const indices = [];
+
+            for(let k = 0; k < numKelp; k++) {
+                const offset = k * numPoints * 4;
+                for(let s = 0; s < numPoints - 1; s++) {
+                    const r1 = offset + s * 4;
+                    const r2 = offset + (s + 1) * 4;
+                    for(let f=0; f<4; f++) {
+                        const n1 = f;
+                        const n2 = (f+1) % 4;
+                        indices.push(r1+n1, r1+n2, r2+n1,  r1+n2, r2+n2, r2+n1);
+                    }
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            geo.setIndex(indices);
+            return geo;
+        }
+
+        const stipeGeo = buildStipesGeometry(config.numKelp, config.spinePoints);
+        const stipeMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        const stipeMesh = new THREE.Mesh(stipeGeo, stipeMat);
+        scene.add(stipeMesh);
+
+        const bulbGeo = new THREE.SphereGeometry(1, 16, 16); 
+        const bulbMat = new THREE.MeshLambertMaterial({ color: 0xcca322 }); 
+        const bulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, config.numKelp);
+        scene.add(bulbMesh);
+
+        const bladeGeo = buildBladesGeometry(config.numKelp, config.bladesPerKelp, config.bladeSegments);
+        const bladeMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
+        scene.add(bladeMesh);
+
+        // Translated Holdfast Pivot: Sets the mesh origin at its bottom edge to prevent clipping into rocks
+        const holdFastGeo = new THREE.CylinderGeometry(0.15, 1.8, 2.5, 7); 
+        holdFastGeo.translate(0, 1.25, 0); 
+        const holdFastMat = new THREE.MeshLambertMaterial({ color: 0x081112 }); 
+        const holdFastMesh = new THREE.InstancedMesh(holdFastGeo, holdFastMat, config.numKelp);
+        scene.add(holdFastMesh);
+
+        // --- Fake Glass Tube Surface Waves ---
+        const numWaves = 150; 
+        const waveSegments = 60; 
+        const waveGeo = buildBladesGeometry(numWaves, 1, waveSegments);
+        const waveMat = new THREE.MeshBasicMaterial({ 
+            color: 0x88ccff, 
+            transparent: true, 
+            opacity: 0.15, 
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide
+        });
+        const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+        scene.add(waveMesh);
+
+        const waveData = [];
+        for(let i=0; i<numWaves; i++) {
+            waveData.push({
+                baseX: (Math.random() - 0.5) * 600,
+                baseZ: (Math.random() - 0.5) * 600,
+                length: Math.random() * 400 + 200, // Very long lines stretching across X like wave crests
+                width: Math.random() * 0.2 + 0.05,
+                phase: Math.random() * Math.PI * 2,
+                speed: Math.random() * 8.0 + 4.0, // Steady travel speed across Z
+                rippleSpeed: Math.random() * 0.4 + 0.2
+            });
+        }
+
+        // --- Kelp Data & Color Attenuation Physics ---
+        const kelpData = [];
+        
+        const dummyHF = new THREE.Object3D();
+        const dummyBulb = new THREE.Object3D();
+        const dummy = new THREE.Object3D(); 
+        
+        const stipeColors = stipeGeo.attributes.color.array;
+        const bladeColors = bladeGeo.attributes.color.array;
+        const deepWaterFilter = new THREE.Color(0x113355); 
+
+        for (let k = 0; k < config.numKelp; k++) {
+            const radius = Math.random() * 140; 
+            const theta = Math.random() * Math.PI * 2;
+            const startX = Math.cos(theta) * radius;
+            const startZ = Math.sin(theta) * radius;
+            
+            const hue = Math.random() * 0.05 + 0.08; 
+            const sat = Math.random() * 0.4 + 0.5;
+            const lit = Math.random() * 0.2 + 0.25;
+            const baseColor = new THREE.Color().setHSL(hue, sat, lit);
+
+            // Heavily skewed distribution towards the mature canopy
+            const typeRand = Math.random();
+            const isUnderstory = typeRand < 0.10; 
+            const isJuvenile = typeRand >= 0.10 && typeRand < 0.25; 
+            const isMature = typeRand >= 0.25; 
+            
+            let height;
+            if (isUnderstory) {
+                height = Math.random() * 15 + 3; 
+            } else if (isJuvenile) {
+                // Skews the random generation higher towards the surface
+                height = Math.pow(Math.random(), 0.5) * (config.oceanDepth - 25) + 15;
+            } else {
+                height = config.oceanDepth * 1.35 + Math.random() * 30;
+            }
+
+            const thickness = isUnderstory ? (Math.random() * 0.15 + 0.1) : 
+                              (isJuvenile ? (Math.random() * 0.05 + 0.08) : (Math.random() * 0.08 + 0.15)); 
+
+            // Kelp dynamically queries if there is a boulder here, so it never clips inside one
+            const floorY = getEnvironmentHeight(startX, startZ);
+            
+            // EXACT HOLDFAST ALIGNMENT: 
+            const hfScale = thickness * 4.0;
+            const trueHoldfastHeight = 2.5 * hfScale;
+
+            kelpData.push({
+                // Sinks the stalk anchor deep into the holdfast cone so it doesn't look like it's balancing
+                anchor: new THREE.Vector3(startX, floorY + trueHoldfastHeight * 0.7, startZ), 
+                twistPhase: Math.random() * Math.PI * 2,
+                height: height,
+                isMature: isMature,
+                stipeWidth: thickness,
+                bulbScale: isUnderstory ? thickness * 1.5 : thickness * 6.0, 
+                bladeWidth: isUnderstory ? Math.random() * 1.0 + 2.0 : Math.random() * 0.6 + 1.2, 
+                bladeLength: isUnderstory ? height * 0.6 : (isJuvenile ? height * 1.2 : config.oceanDepth * 0.8 + Math.random() * 20) 
+            });
+
+            const stipeColorOffset = k * config.spinePoints * 4 * 3;
+            const filteredBottomColor = baseColor.clone().lerp(deepWaterFilter, 0.8); 
+
+            for (let s = 0; s < config.spinePoints; s++) {
+                const depthRatio = s / (config.spinePoints - 1);
+                
+                let c;
+                if (depthRatio < 0.5) {
+                    c = filteredBottomColor.clone().lerp(baseColor, depthRatio * 2.0);
+                } else {
+                    c = baseColor.clone().lerp(new THREE.Color(0xffcc33), (depthRatio - 0.5) * 2.0);
+                }
+
+                for(let v = 0; v < 4; v++) {
+                    const idx = stipeColorOffset + (s * 4 + v) * 3;
+                    stipeColors[idx] = c.r; stipeColors[idx+1] = c.g; stipeColors[idx+2] = c.b;
+                }
+            }
+
+            const bulbDepthRatio = Math.min(1.0, height / config.oceanDepth);
+            
+            for(let b = 0; b < config.bladesPerKelp; b++) {
+                const bladeId = k * config.bladesPerKelp + b;
+                let bladeBaseColor = baseColor.clone().lerp(new THREE.Color(0xffcc33), 0.3 + (b/config.bladesPerKelp)*0.4);
+                
+                if (bulbDepthRatio < 0.9) {
+                    bladeBaseColor.lerp(deepWaterFilter, 1.0 - bulbDepthRatio);
+                }
+
+                const offset = bladeId * (config.bladeSegments + 1) * 2 * 3;
+                for(let s = 0; s <= config.bladeSegments; s++) {
+                    const sColor = bladeBaseColor.clone().lerp(new THREE.Color(0x889933), (s/config.bladeSegments) * 0.3);
+                    for(let v = 0; v < 2; v++) {
+                        const idx = offset + (s * 2 + v) * 3;
+                        bladeColors[idx] = sColor.r; bladeColors[idx+1] = sColor.g; bladeColors[idx+2] = sColor.b;
+                    }
+                }
+            }
+
+            dummyHF.position.set(startX, floorY, startZ); 
+            dummyHF.scale.set(hfScale, hfScale, hfScale); 
+            dummyHF.rotation.set(0, Math.random() * Math.PI, 0); 
+            dummyHF.updateMatrix();
+            holdFastMesh.setMatrixAt(k, dummyHF.matrix);
+        }
+
+        // --- Marine Life (Fish halved) ---
+        const numFish = 50; 
+        const fishGeo = new THREE.ConeGeometry(0.15, 2.0, 4); 
+        fishGeo.rotateX(Math.PI / 2); 
+        const fishMat = new THREE.MeshLambertMaterial({ color: 0x88aacc, reflectivity: 0.8 }); 
+        const fishMesh = new THREE.InstancedMesh(fishGeo, fishMat, numFish);
+        scene.add(fishMesh);
+
+        const fishData = [];
+        const schools = [
+            new THREE.Vector3(20, 10, 10),  
+            new THREE.Vector3(-25, 30, -15), 
+            new THREE.Vector3(5, 5, -30),   
+            new THREE.Vector3(-15, 45, 25)  
+        ];
+        
+        for(let i=0; i<numFish; i++) {
+            fishData.push({
+                schoolCenter: schools[i % schools.length], angle: Math.random() * Math.PI * 2,
+                radius: Math.random() * 20 + 5, yOffset: Math.random() * Math.PI * 2,
+                speed: Math.random() * 0.02 + 0.015, pos: new THREE.Vector3()
+            });
+        }
+
+        const particleCount = 720; 
+        const particleGeo = new THREE.BufferGeometry();
+        const partPositions = new Float32Array(particleCount * 3);
+        const partSpeeds = new Float32Array(particleCount);
+        for(let i=0; i<particleCount; i++) {
+            partPositions[i*3] = (Math.random() - 0.5) * 180;
+            partPositions[i*3+1] = Math.random() * config.oceanDepth - 5;
+            partPositions[i*3+2] = (Math.random() - 0.5) * 180;
+            partSpeeds[i] = Math.random() * 0.04 + 0.02; 
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(partPositions, 3));
+        
+        function createParticleTexture() {
+            const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            ctx.beginPath(); ctx.arc(16, 16, 14, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)'; ctx.stroke();
+            ctx.beginPath(); ctx.arc(10, 10, 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'; ctx.fill();
+            return new THREE.CanvasTexture(canvas);
+        }
+        const particleMat = new THREE.PointsMaterial({
+            color: 0x99ccff, size: 0.8, map: createParticleTexture(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending 
+        });
+        scene.add(new THREE.Points(particleGeo, particleMat));
+
+        // --- Vector Field Logic ---
+        function getFlowDirection(pos, time) {
+            const f = config.fieldFrequency;
+            const globalSwayX = Math.sin(time * 0.4) * 0.6;
+            const globalSwayZ = Math.cos(time * 0.3) * 0.4;
+            
+            const turbX = Math.sin(pos.y * f + time * 1.5) * Math.cos(pos.z * f);
+            const turbZ = Math.cos(pos.y * f - time * 1.5) * Math.sin(pos.x * f);
+            
+            return new THREE.Vector3(globalSwayX + turbX * 0.4, 1.0, globalSwayZ + turbZ * 0.4).normalize();
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime() * config.currentSpeed;
+
+            surfaceUniforms.time.value = time * 2.0;
+
+            const camTime = clock.getElapsedTime();
+            camera.position.x = Math.sin(camTime * config.rovOrbitSpeed) * config.rovRadius;
+            camera.position.z = Math.cos(camTime * config.rovOrbitSpeed) * config.rovRadius;
+            
+            const minHeight = 5;
+            const maxHeight = config.oceanDepth - 10;
+            const midHeight = (maxHeight + minHeight) / 2;
+            const verticalAmplitude = (maxHeight - minHeight) / 2;
+            camera.position.y = midHeight + Math.sin(camTime * config.rovVerticalSpeed) * verticalAmplitude;
+            
+            const lookAtTargetY = camera.position.y + 5;
+            camera.lookAt(0, lookAtTargetY, 0);
+
+            document.getElementById('cam-pos').innerText = `X: ${camera.position.x.toFixed(1)}  Y: ${camera.position.y.toFixed(1)}  Z: ${camera.position.z.toFixed(1)}`;
+            document.getElementById('cam-target').innerText = `X: 0.0  Y: ${lookAtTargetY.toFixed(1)}  Z: 0.0`;
+
+            const stipePosArray = stipeGeo.attributes.position.array;
+            const bladePosArray = bladeGeo.attributes.position.array;
+            const wavePosArray = waveGeo.attributes.position.array;
+            const upRef = new THREE.Vector3(0, 1, 0);
+
+            // Update Glass Tube Surface Waves (Parallel wave crests flowing across Z)
+            for(let i=0; i<numWaves; i++) {
+                const w = waveData[i];
+                const segLen = w.length / waveSegments;
+                
+                // Continuous flow along Z axis
+                let currentBaseZ = w.baseZ + time * w.speed;
+                currentBaseZ = ((currentBaseZ + 300) % 600) - 300; // Wrap around from 300 to -300
+                
+                for(let s=0; s<=waveSegments; s++) {
+                    const currentX = w.baseX + s * segLen - (w.length/2);
+                    // Organic rippling perpendicular to the wave crest
+                    const waveZ = currentBaseZ + Math.sin(s * 0.15 - time * w.rippleSpeed + w.phase) * 6.0;
+                    const py = config.oceanDepth + 0.1; 
+                    
+                    const pLeftZ = waveZ - w.width;
+                    const pRightZ = waveZ + w.width;
+                    
+                    const vIdx = i * (waveSegments + 1) * 2 * 3 + s * 2 * 3;
+                    wavePosArray[vIdx] = currentX; wavePosArray[vIdx+1] = py; wavePosArray[vIdx+2] = pLeftZ;
+                    wavePosArray[vIdx+3] = currentX; wavePosArray[vIdx+4] = py; wavePosArray[vIdx+5] = pRightZ;
+                }
+            }
+            waveGeo.attributes.position.needsUpdate = true;
+
+            for (let k = 0; k < config.numKelp; k++) {
+                const data = kelpData[k];
+                const spine = [data.anchor.clone()];
+                let currentPos = data.anchor.clone();
+                const segments = config.spinePoints - 1;
+                const segmentLen = data.height / segments;
+                
+                for (let s = 1; s <= segments; s++) {
+                    const depthRatio = s / segments;
+                    const flow = getFlowDirection(currentPos, time);
+                    
+                    // RIGID BASE FIX: Forces the first few segments to grow perfectly straight up
+                    const baseFirmness = Math.max(0, 1.0 - (s / 3.0)); 
+                    flow.x *= (1.0 - baseFirmness);
+                    flow.z *= (1.0 - baseFirmness);
+                    flow.y = flow.y * (1.0 - baseFirmness) + 1.0 * baseFirmness;
+
+                    if (data.isMature) {
+                        const surfaceProximity = Math.max(0, (currentPos.y - 40) / (config.oceanDepth - 40));
+                        const canopyFactor = Math.pow(surfaceProximity, 3) * 2.5; 
+                        flow.x += Math.cos(data.twistPhase) * canopyFactor;
+                        flow.z += Math.sin(data.twistPhase) * canopyFactor;
+                        // Reduced downward penalty dramatically so the plant actually surfaces
+                        flow.y -= canopyFactor * 0.1; 
+                    }
+                    flow.normalize();
+                    currentPos.add(flow.clone().multiplyScalar(segmentLen));
+                    
+                    if (currentPos.y > config.oceanDepth) {
+                        currentPos.y = config.oceanDepth;
+                    }
+                    spine.push(currentPos.clone());
+                }
+
+                for(let s = 0; s < config.spinePoints; s++) {
+                    const spinePos = spine[s];
+                    const depthRatio = s / segments;
+                    
+                    let spineDir;
+                    if(s < segments) {
+                        spineDir = new THREE.Vector3().subVectors(spine[s+1], spine[s]).normalize();
+                    } else {
+                        spineDir = new THREE.Vector3().subVectors(spine[s], spine[s-1]).normalize();
+                    }
+
+                    let rightDir = new THREE.Vector3().crossVectors(spineDir, upRef);
+                    if (rightDir.lengthSq() < 0.001) rightDir.set(1, 0, 0); 
+                    rightDir.normalize();
+
+                    const twistAngle = data.twistPhase; 
+                    rightDir.applyAxisAngle(spineDir, twistAngle);
+                    const fwdDir = new THREE.Vector3().crossVectors(rightDir, spineDir).normalize();
+                    
+                    const currentWidth = data.stipeWidth * (1.0 - Math.pow(depthRatio, 2) * 0.2); 
+
+                    const vIdx = (k * config.spinePoints * 4 + s * 4) * 3;
+                    
+                    const p0 = spinePos.clone().add(rightDir.clone().multiplyScalar(currentWidth)).add(fwdDir.clone().multiplyScalar(currentWidth));
+                    const p1 = spinePos.clone().add(rightDir.clone().multiplyScalar(-currentWidth)).add(fwdDir.clone().multiplyScalar(currentWidth));
+                    const p2 = spinePos.clone().add(rightDir.clone().multiplyScalar(-currentWidth)).add(fwdDir.clone().multiplyScalar(-currentWidth));
+                    const p3 = spinePos.clone().add(rightDir.clone().multiplyScalar(currentWidth)).add(fwdDir.clone().multiplyScalar(-currentWidth));
+
+                    stipePosArray[vIdx] = p0.x;   stipePosArray[vIdx+1] = p0.y;   stipePosArray[vIdx+2] = p0.z;
+                    stipePosArray[vIdx+3] = p1.x; stipePosArray[vIdx+4] = p1.y; stipePosArray[vIdx+5] = p1.z;
+                    stipePosArray[vIdx+6] = p2.x; stipePosArray[vIdx+7] = p2.y; stipePosArray[vIdx+8] = p2.z;
+                    stipePosArray[vIdx+9] = p3.x; stipePosArray[vIdx+10] = p3.y; stipePosArray[vIdx+11] = p3.z;
+                }
+
+                const bulbPos = spine[config.spinePoints - 1];
+                dummyBulb.position.copy(bulbPos);
+                dummyBulb.scale.setScalar(data.bulbScale);
+                dummyBulb.updateMatrix();
+                bulbMesh.setMatrixAt(k, dummyBulb.matrix);
+
+                const flowAtBulb = getFlowDirection(bulbPos, time).normalize();
+                
+                const bRight = new THREE.Vector3().crossVectors(flowAtBulb, upRef);
+                if(bRight.lengthSq() < 0.001) bRight.set(1, 0, 0);
+                bRight.normalize();
+                const bUp = new THREE.Vector3().crossVectors(bRight, flowAtBulb).normalize();
+
+                for(let b=0; b < config.bladesPerKelp; b++) {
+                    const bladeId = k * config.bladesPerKelp + b;
+                    const angle = (b / config.bladesPerKelp) * Math.PI * 2 + data.twistPhase;
+                    
+                    const lengthVariety = 0.5 + 0.5 * Math.abs(Math.sin(bladeId * 13.73));
+                    const actualBladeLength = data.bladeLength * lengthVariety;
+                    const bladeSegLen = actualBladeLength / config.bladeSegments;
+
+                    const outwardDir = bRight.clone().multiplyScalar(Math.cos(angle)).add(bUp.clone().multiplyScalar(Math.sin(angle))).normalize();
+                    let bPos = bulbPos.clone();
+
+                    for(let bs=0; bs <= config.bladeSegments; bs++) {
+                        const bRatio = bs / config.bladeSegments;
+                        const bFlow = getFlowDirection(bPos, time);
+                        
+                        if (bPos.y >= config.oceanDepth - 0.5) {
+                            bFlow.y = 0; 
+                            bFlow.x *= 2.0; 
+                            bFlow.z *= 2.0;
+                        } else {
+                            bFlow.y *= 0.5; 
+                            bFlow.add(outwardDir.clone().multiplyScalar(0.45 * Math.pow(1.0 - bRatio, 4))); 
+                        }
+                        
+                        bFlow.normalize();
+
+                        if (bs > 0) {
+                            bPos.add(bFlow.clone().multiplyScalar(bladeSegLen));
+                            if (bPos.y > config.oceanDepth) {
+                                bPos.y = config.oceanDepth;
+                            }
+                        }
+
+                        let rRight = new THREE.Vector3().crossVectors(bFlow, upRef);
+                        if(rRight.lengthSq() < 0.001) rRight.set(1, 0, 0);
+                        rRight.normalize();
+                        const rNormal = new THREE.Vector3().crossVectors(rRight, bFlow).normalize();
+
+                        const twist = Math.sin(bs * 0.15 - time * 1.2 + b * 1.5) * 0.8 * (1.0 - bRatio * 0.5);
+                        rRight.applyAxisAngle(bFlow, twist);
+
+                        const widthFactor = Math.sin(Math.pow(bRatio, 0.5) * Math.PI); 
+                        const thicknessVar = 0.75 + 0.25 * Math.sin(bs * 0.4 - time * 0.5 + b * 3.1);
+                        const currentWidth = data.bladeWidth * (widthFactor * 0.9 + 0.1) * thicknessVar;
+                        
+                        const ripple = Math.sin(bs * 0.4 - time * 1.5 + b * 1.2) * 0.3 * (1.0 - bRatio);
+
+                        const pLeft = bPos.clone().add(rRight.clone().multiplyScalar(currentWidth)).add(rNormal.clone().multiplyScalar(ripple * currentWidth));
+                        const pRight = bPos.clone().add(rRight.clone().multiplyScalar(-currentWidth)).add(rNormal.clone().multiplyScalar(-ripple * currentWidth));
+
+                        const vIdx = bladeId * (config.bladeSegments + 1) * 2 * 3 + bs * 2 * 3;
+                        bladePosArray[vIdx] = pLeft.x; bladePosArray[vIdx+1] = pLeft.y; bladePosArray[vIdx+2] = pLeft.z;
+                        bladePosArray[vIdx+3] = pRight.x; bladePosArray[vIdx+4] = pRight.y; bladePosArray[vIdx+5] = pRight.z;
+                    }
+                }
+            }
+            
+            stipeGeo.attributes.position.needsUpdate = true;
+            stipeGeo.computeVertexNormals();
+            bulbMesh.instanceMatrix.needsUpdate = true;
+            
+            bladeGeo.attributes.position.needsUpdate = true;
+            bladeGeo.computeVertexNormals();
+
+            // 2. Update Fish
+            const fishTime = time * 3.0;
+            for(let i=0; i<numFish; i++) {
+                const f = fishData[i]; f.angle += f.speed;
+                f.pos.x = f.schoolCenter.x + Math.cos(f.angle) * f.radius; f.pos.z = f.schoolCenter.z + Math.sin(f.angle) * f.radius; f.pos.y = f.schoolCenter.y + Math.sin(fishTime + f.yOffset) * 4;
+                const futureAngle = f.angle + 0.1;
+                const futurePos = new THREE.Vector3(f.schoolCenter.x + Math.cos(futureAngle) * f.radius, f.schoolCenter.y + Math.sin(fishTime + 0.1 + f.yOffset) * 4, f.schoolCenter.z + Math.sin(futureAngle) * f.radius);
+                dummy.position.copy(f.pos); dummy.lookAt(futurePos); dummy.rotateY(Math.sin(fishTime * 15 + i) * 0.15); dummy.updateMatrix();
+                fishMesh.setMatrixAt(i, dummy.matrix);
+            }
+            fishMesh.instanceMatrix.needsUpdate = true;
+
+            // 3. Update Bubbles
+            const pArray = particleGeo.attributes.position.array; const pPos = new THREE.Vector3();
+            for(let i=0; i<particleCount; i++) {
+                pPos.set(pArray[i*3], pArray[i*3+1], pArray[i*3+2]); const flow = getFlowDirection(pPos, time);
+                pArray[i*3] += flow.x * 0.04 + Math.sin(time * 4 + i) * 0.03; pArray[i*3+1] += partSpeeds[i]; pArray[i*3+2] += flow.z * 0.04 + Math.cos(time * 4 + i) * 0.03;
+                if (pArray[i*3+1] > config.oceanDepth) {
+                    pArray[i*3+1] = -5; pArray[i*3] = (Math.random() - 0.5) * 180; pArray[i*3+2] = (Math.random() - 0.5) * 180;
+                }
+            }
+            particleGeo.attributes.position.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
