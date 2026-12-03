@@ -1,164 +1,112 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8" />
-    <title>Bull Kelp Dive</title>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            background-color: #02172b; /* Deep clear ocean blue */
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
-        canvas {
-            display: block;
-            width: 100vw;
-            height: 100vh;
-        }
-        #ui {
-            position: absolute;
-            bottom: 20px;
-            left: 20px;
-            background: rgba(2, 23, 43, 0.7);
-            border: 1px solid rgba(150, 200, 255, 0.15);
-            padding: 20px 25px;
-            border-radius: 8px;
-            backdrop-filter: blur(6px);
-            color: rgba(255, 255, 255, 0.6);
-            pointer-events: none;
-            user-select: none;
-            text-shadow: 0px 2px 4px rgba(0,0,0,0.8);
-            display: none; 
-        }
-        h1 {
-            margin: 0 0 5px 0;
-            font-size: 24px;
-            font-weight: 300;
-            letter-spacing: 2px;
-            color: rgba(180, 220, 255, 0.9);
-        }
-        p {
-            margin: 0 0 8px 0;
-            font-size: 12px;
-            letter-spacing: 1px;
-        }
-        .instruction {
-            font-size: 10px;
-            color: rgba(180, 220, 255, 0.6);
-            margin: 0;
-            font-style: italic;
-        }
-        .copyright {
-            margin: 15px 0 0 0;
-            font-size: 10px;
-            color: rgba(255, 255, 255, 0.4);
-        }
-        #camera-stats {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: rgba(2, 23, 43, 0.7);
-            border: 1px solid rgba(150, 200, 255, 0.15);
-            padding: 15px;
-            border-radius: 8px;
-            backdrop-filter: blur(6px);
-            color: rgba(255, 255, 255, 0.8);
-            font-size: 12px;
-            font-family: monospace;
-            pointer-events: none;
-            user-select: none;
-            text-shadow: 0px 1px 2px rgba(0,0,0,0.8);
-            display: none;
-        }
-        .stat-value {
-            color: #66ccff;
-        }
-    </style>
-    <script src="three.min.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water-BullKelpDive</title>
+<meta name="description" content="Essential Elements · Water — Bull Kelp Dive. Real-time generative work by Dr. Bill Kolomyjec.">
+<style>
+  #telemetry{position:fixed;top:20px;right:20px;z-index:30;background:rgba(2,23,43,.7);border:1px solid rgba(150,200,255,.15);
+    padding:14px 16px;border-radius:6px;backdrop-filter:blur(6px);color:rgba(255,255,255,.8);font:12px ui-monospace,"SF Mono",Menlo,monospace;
+    pointer-events:none;user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.8);line-height:1.5}
+  #telemetry[hidden]{display:none}
+  #telemetry b{font-weight:600;letter-spacing:.12em}
+  #telemetry span{color:#66ccff}
+</style>
+<script src="lib/three.r128.min.js"></script>
+<script src="lib/ee-suite.js"></script>
+<!-- the artist's settings, if saved (see the Artist's settings section of the panel) -->
+<script src="artist/EssentialElement-Water.artist.js" onerror="this.remove()"></script>
 </head>
 <body>
-    <div id="ui">
-        <h1>BULL KELP FOREST</h1>
-        <p>Automated Helical ROV Pattern</p>
-        <p class="instruction">Press Cmd-I (or Ctrl-I) to toggle dialog</p>
-        <p class="copyright">(c)2026 Dr. Bill Kolomyjec. All rights reserved.</p>
-    </div>
+<div id="telemetry" class="ee-overlay" hidden><b>ROV TELEMETRY</b><br><br>Position<br><span id="cam-pos"></span><br><br>Target (look-at)<br><span id="cam-target"></span></div>
+<script>
+/* ==========================================================================
+   Essential Elements · Water — Bull Kelp Dive
+   (c) 2026 Dr. Bill Kolomyjec. All rights reserved.
+   An automated ROV spirals through a procedurally grown bull-kelp forest.
+   ========================================================================== */
+EE.init({
+    id: 'water', file: 'EssentialElement-Water', title: 'Water-BullKelpDive',
+    element: 'Water', name: 'Bull Kelp Dive', subtitle: 'Automated helical ROV survey of a generative kelp forest',
+    year: 2026, artist: 'Dr. Bill Kolomyjec',
+    accent: '#7fd0ff', ground: '#02172b',
+    seed: 1,
+    params: [
+        { group: 'Ocean', key: 'current',  label: 'Current speed',   min: 0.05, max: 0.6,  step: 0.01,  value: 0.25 },
+        { group: 'Ocean', key: 'fog',      label: 'Water clarity (fog)', min: 0.004, max: 0.03, step: 0.001, value: 0.012 },
+        { group: 'Ocean', key: 'sunlight', label: 'Sunlight',        min: 0,    max: 8,    step: 0.1,   value: 4.0 },
+        { group: 'Ocean', key: 'shimmer',  label: 'Surface shimmer', min: 0,    max: 0.5,  step: 0.01,  value: 0.15 },
+        { group: 'Ocean', key: 'fish',     label: 'Fish',            type: 'toggle', value: true },
+        { group: 'Ocean', key: 'bubbles',  label: 'Drifting particles', type: 'toggle', value: true },
+        { group: 'Forest', key: 'kelp',    label: 'Kelp plants',     min: 40,   max: 220,  step: 1,     value: 120, reload: true },
+        { group: 'ROV camera', key: 'orbitSpeed',    label: 'Orbit speed',    min: 0,   max: 0.12, step: 0.002, value: 0.04 },
+        { group: 'ROV camera', key: 'verticalSpeed', label: 'Rise / dive speed', min: 0, max: 0.05, step: 0.001, value: 0.018 },
+        { group: 'ROV camera', key: 'radius',        label: 'Orbit distance', min: 25,  max: 100,  step: 1,     value: 55 },
+        { group: 'ROV camera', key: 'lookUp',        label: 'Look up',        min: -20, max: 40,   step: 1,     value: 5 },
+        { group: 'Framing', key: 'fovLandscape', label: 'Field of view · landscape', min: 35, max: 95, step: 1, value: 60, unit: '°' },
+        { group: 'Framing', key: 'fovPortrait',  label: 'Field of view · portrait',  min: 35, max: 110, step: 1, value: 72, unit: '°' },
+    ],
+    interactionNote: 'Drag to look around · scroll to move closer or farther',
+    keys: [
+        { key: 't', label: 'T', desc: 'ROV telemetry', action: () => toggleTelemetry() },
+        { key: 'arrowup', label: '↑ ↓', desc: 'current speed', action: () => nudge('current', 0.02) },
+        { key: 'arrowdown', label: '', desc: '', action: () => nudge('current', -0.02) },
+    ].filter(Boolean),
+    canvas: () => renderer.domElement,
+    resize: (w, h) => resize(w, h),
+    update: dt => update(dt),
+    render: () => render(),
+    onParam: (k, v) => onParam(k, v),
+    onMode: m => { if (m === 'gallery') { telemetryEl.hidden = true; telemetryOn = false; } },
+});
+const P = EE.p;
+const R = EE.random;           // seeded: the same seed always grows the same forest
 
-    <div id="camera-stats">
-        <strong>ROV TELEMETRY</strong><br><br>
-        Position:<br><span id="cam-pos" class="stat-value"></span><br><br>
-        Target (LookAt):<br><span id="cam-target" class="stat-value"></span>
-    </div>
-
-    <script>
-        // --- Configuration & Setup ---
-        const config = {
-            numKelp: 120, 
-            bladesPerKelp: 8, 
-            bladeSegments: 40, 
-            oceanDepth: 80, 
-            spinePoints: 30, 
-            fieldFrequency: 0.05,
-            currentSpeed: 0.25,
-            // AUV Camera Pattern Settings
-            rovRadius: 55,
-            rovOrbitSpeed: 0.04,
-            rovVerticalSpeed: 0.018
-        };
-
-        // Restore r128-era ("naive") color math. r152+ turned on automatic
-        // color management by default -- hex colors and lighting now get
-        // converted into a linear working space and back, which is more
-        // physically correct but visually flattens hand-tuned hex palettes
-        // like this one's gold/brown/green. Disabling it brings back the
-        // punchier, more contrasty look these colors were tuned against.
-        THREE.ColorManagement.enabled = false;
+// --- Configuration & Setup ---
+const config = {
+    numKelp: Math.round(P.kelp),
+    bladesPerKelp: 8,
+    bladeSegments: 40,
+    oceanDepth: 80,
+    spinePoints: 30,
+    fieldFrequency: 0.05,
+};
 
         const scene = new THREE.Scene();
         const waterColor = 0x02172b;
-        scene.fog = new THREE.FogExp2(waterColor, 0.012); 
-
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        renderer.setClearColor(waterColor);
-        document.body.appendChild(renderer.domElement);
-
-        // Restore r128-era ("legacy") light falloff/intensity math. r155+
-        // made physically-correct lighting the default, which reinterprets
-        // these same intensity/decay numbers (hemiLight 0.2, sunLight 0.6,
-        // spotLight 4.0 with decay 1.5) using real photometric units --
-        // authored for the old model, they render much dimmer under the
-        // new one, which is why the gold/green sunlight contrast washed out.
-        renderer.useLegacyLights = true;
-
+        scene.fog = new THREE.FogExp2(waterColor, P.fog); 
+        
+        const camera = new THREE.PerspectiveCamera(P.fovLandscape, 16 / 9, 0.1, 300);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: EE.rendering });
+        renderer.setClearColor(waterColor); 
+        EE.stage.appendChild(renderer.domElement);
+        
         // --- Realistic Depth Lighting ---
         // Drastically dimmed the lights to create a true twilight depth
         const hemiLight = new THREE.HemisphereLight(0x4488cc, 0x010b14, 0.2); 
         scene.add(hemiLight);
-
+        
         const sunLight = new THREE.DirectionalLight(0xaaccff, 0.6); 
         sunLight.position.set(15, config.oceanDepth, 15);
         scene.add(sunLight);
-
-        const spotLight = new THREE.SpotLight(0xfff5cc, 4.0);
+        
+        const spotLight = new THREE.SpotLight(0xfff5cc, P.sunlight);
         spotLight.position.set(0, config.oceanDepth, 0);
         spotLight.angle = Math.PI / 3;
         spotLight.penumbra = 0.8;
         spotLight.decay = 1.5;
         spotLight.distance = 150;
         scene.add(spotLight);
-
+        
         // Centralized Floor Physics
         function getRockHeight(x, z) {
             return Math.sin(x*0.05)*Math.cos(z*0.05)*4 + Math.sin(x*0.2)*Math.cos(z*0.2)*1.5 - 6.0;
         }
-
+        
         // --- Dynamic Shimmering Surface Shader ---
-        const surfaceUniforms = { time: { value: 0.0 } };
+        const surfaceUniforms = { time: { value: 0.0 }, glow: { value: P.shimmer } };
         const surfaceMat = new THREE.ShaderMaterial({
             uniforms: surfaceUniforms,
             transparent: true,
@@ -174,6 +122,7 @@
             `,
             fragmentShader: `
                 uniform float time;
+                uniform float glow;
                 varying vec2 vUv;
                 void main() {
                     float dist = distance(vUv, vec2(0.5));
@@ -197,7 +146,7 @@
                     
                     float alpha = 1.0 - smoothstep(0.3, 0.5, dist);
                     // Dimmed surface opacity drastically to maintain murky depth ambiance
-                    gl_FragColor = vec4(color, alpha * 0.15); 
+                    gl_FragColor = vec4(color, alpha * glow); 
                 }
             `
         });
@@ -207,7 +156,7 @@
         surfaceMesh.rotation.x = -Math.PI / 2;
         surfaceMesh.position.y = config.oceanDepth; 
         scene.add(surfaceMesh);
-
+        
         // --- God Rays ---
         function createGodRays() {
             const canvas = document.createElement('canvas');
@@ -224,22 +173,22 @@
             const rayMat = new THREE.MeshBasicMaterial({
                 map: tex, transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
             });
-
+        
             for(let i=0; i<16; i++) {
-                const radiusTop = 5 + Math.random() * 25;
-                const radiusBottom = radiusTop + 15 + Math.random() * 30;
+                const radiusTop = 5 + R() * 25;
+                const radiusBottom = radiusTop + 15 + R() * 30;
                 const rayGeo = new THREE.CylinderGeometry(radiusTop, radiusBottom, config.oceanDepth + 15, 16, 1, true);
                 const rayMesh = new THREE.Mesh(rayGeo, rayMat);
                 rayMesh.position.y = config.oceanDepth / 2;
-                rayMesh.position.x = (Math.random() - 0.5) * 180;
-                rayMesh.position.z = (Math.random() - 0.5) * 180;
-                rayMesh.rotation.x = (Math.random() - 0.5) * 0.25;
-                rayMesh.rotation.z = (Math.random() - 0.5) * 0.25;
+                rayMesh.position.x = (R() - 0.5) * 180;
+                rayMesh.position.z = (R() - 0.5) * 180;
+                rayMesh.rotation.x = (R() - 0.5) * 0.25;
+                rayMesh.rotation.z = (R() - 0.5) * 0.25;
                 scene.add(rayMesh);
             }
         }
         createGodRays();
-
+        
         // --- Depth Filtered Benthos (Seafloor) ---
         const floorGeo = new THREE.PlaneGeometry(450, 450, 60, 60);
         const posAttr = floorGeo.attributes.position;
@@ -255,21 +204,21 @@
         floor.rotation.x = -Math.PI / 2;
         floor.position.y = -2; 
         scene.add(floor);
-
+        
         const numBoulders = 150;
         const boulderGeo = new THREE.DodecahedronGeometry(3.0, 1); 
         const boulderMat = new THREE.MeshLambertMaterial({ color: 0x0a1e1b, roughness: 0.9 }); 
         const boulderMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, numBoulders);
         scene.add(boulderMesh);
-
+        
         const bouldersData = []; // Store to handle occlusion physics
-
+        
         const numUrchins = 250;
         const urchinGeo = new THREE.IcosahedronGeometry(1.0, 0); 
         const urchinMat = new THREE.MeshLambertMaterial({ color: 0x150320 }); 
         const urchinMesh = new THREE.InstancedMesh(urchinGeo, urchinMat, numUrchins);
         scene.add(urchinMesh);
-
+        
         const numStars = 80;
         const starShape = new THREE.Shape();
         for (let i = 0; i < 10; i++) {
@@ -284,19 +233,19 @@
         const starMat = new THREE.MeshLambertMaterial({ color: 0x6a2515 }); 
         const starMesh = new THREE.InstancedMesh(starGeo, starMat, numStars);
         scene.add(starMesh);
-
+        
         const dummyEnv = new THREE.Object3D();
-
+        
         // Populate Boulders (Flatter, ellipsoidal, sunk into silt)
         for(let i=0; i<numBoulders; i++) {
-            const x = (Math.random() - 0.5) * 300;
-            const z = (Math.random() - 0.5) * 300;
+            const x = (R() - 0.5) * 300;
+            const z = (R() - 0.5) * 300;
             const y = getRockHeight(x, z);
             
-            const baseScale = Math.random() * 1.5 + 0.8;
-            const scaleX = baseScale * (1.0 + Math.random());
-            const scaleY = baseScale * (0.3 + Math.random() * 0.4); // Squashed flat
-            const scaleZ = baseScale * (1.0 + Math.random());
+            const baseScale = R() * 1.5 + 0.8;
+            const scaleX = baseScale * (1.0 + R());
+            const scaleY = baseScale * (0.3 + R() * 0.4); // Squashed flat
+            const scaleZ = baseScale * (1.0 + R());
             
             // Sunk slightly into the procedural floor mesh
             const posY = y - (3.0 * scaleY) * 0.3; 
@@ -304,7 +253,7 @@
             dummyEnv.position.set(x, posY, z); 
             dummyEnv.scale.set(scaleX, scaleY, scaleZ);
             // Randomly rotate yaw, pitch and roll are slightly varied but generally match the flat bottom
-            dummyEnv.rotation.set((Math.random()-0.5)*0.3, Math.random()*Math.PI*2, (Math.random()-0.5)*0.3);
+            dummyEnv.rotation.set((R()-0.5)*0.3, R()*Math.PI*2, (R()-0.5)*0.3);
             dummyEnv.updateMatrix();
             boulderMesh.setMatrixAt(i, dummyEnv.matrix);
             
@@ -316,7 +265,7 @@
                 height: scaleY * 3.0 
             });
         }
-
+        
         // Unified environment height function so kelp/stars/urchins can spawn ON boulders
         function getEnvironmentHeight(x, z) {
             let h = getRockHeight(x, z);
@@ -335,33 +284,33 @@
             }
             return h;
         }
-
+        
         // Populate Urchins directly on the environment terrain (including boulders)
         for(let i=0; i<numUrchins; i++) {
-            const x = (Math.random() - 0.5) * 250;
-            const z = (Math.random() - 0.5) * 250;
+            const x = (R() - 0.5) * 250;
+            const z = (R() - 0.5) * 250;
             const y = getEnvironmentHeight(x, z);
-            const s = Math.random() * 0.5 + 0.3; 
+            const s = R() * 0.5 + 0.3; 
             dummyEnv.position.set(x, y + s * 0.5, z); 
             dummyEnv.scale.set(s, s, s);
-            dummyEnv.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, 0);
+            dummyEnv.rotation.set(R()*Math.PI, R()*Math.PI, 0);
             dummyEnv.updateMatrix();
             urchinMesh.setMatrixAt(i, dummyEnv.matrix);
         }
-
+        
         // Populate Starfish directly on the environment terrain
         for(let i=0; i<numStars; i++) {
-            const x = (Math.random() - 0.5) * 250;
-            const z = (Math.random() - 0.5) * 250;
+            const x = (R() - 0.5) * 250;
+            const z = (R() - 0.5) * 250;
             const y = getEnvironmentHeight(x, z);
-            const s = Math.random() * 0.4 + 0.3; 
+            const s = R() * 0.4 + 0.3; 
             dummyEnv.position.set(x, y + 0.15, z); 
             dummyEnv.scale.set(s, s, s);
-            dummyEnv.rotation.set(Math.PI / 2, Math.random()*Math.PI, 0); 
+            dummyEnv.rotation.set(Math.PI / 2, R()*Math.PI, 0); 
             dummyEnv.updateMatrix();
             starMesh.setMatrixAt(i, dummyEnv.matrix);
         }
-
+        
         // --- Geometries ---
         function buildBladesGeometry(numKelp, bladesPerKelp, numSegments) {
             const totalBlades = numKelp * bladesPerKelp;
@@ -370,7 +319,7 @@
             const positions = new Float32Array(totalVerts * 3);
             const colors = new Float32Array(totalVerts * 3);
             const indices = [];
-
+        
             for(let b = 0; b < totalBlades; b++) {
                 const offset = b * vertsPerBlade;
                 for(let s = 0; s < numSegments; s++) {
@@ -385,13 +334,13 @@
             geo.setIndex(indices);
             return geo;
         }
-
+        
         function buildStipesGeometry(numKelp, numPoints) {
             const totalVerts = numKelp * numPoints * 4;
             const positions = new Float32Array(totalVerts * 3);
             const colors = new Float32Array(totalVerts * 3);
             const indices = [];
-
+        
             for(let k = 0; k < numKelp; k++) {
                 const offset = k * numPoints * 4;
                 for(let s = 0; s < numPoints - 1; s++) {
@@ -410,29 +359,29 @@
             geo.setIndex(indices);
             return geo;
         }
-
+        
         const stipeGeo = buildStipesGeometry(config.numKelp, config.spinePoints);
         const stipeMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
         const stipeMesh = new THREE.Mesh(stipeGeo, stipeMat);
         scene.add(stipeMesh);
-
+        
         const bulbGeo = new THREE.SphereGeometry(1, 16, 16); 
         const bulbMat = new THREE.MeshLambertMaterial({ color: 0xcca322 }); 
         const bulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, config.numKelp);
         scene.add(bulbMesh);
-
+        
         const bladeGeo = buildBladesGeometry(config.numKelp, config.bladesPerKelp, config.bladeSegments);
         const bladeMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
         const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
         scene.add(bladeMesh);
-
+        
         // Translated Holdfast Pivot: Sets the mesh origin at its bottom edge to prevent clipping into rocks
         const holdFastGeo = new THREE.CylinderGeometry(0.15, 1.8, 2.5, 7); 
         holdFastGeo.translate(0, 1.25, 0); 
         const holdFastMat = new THREE.MeshLambertMaterial({ color: 0x081112 }); 
         const holdFastMesh = new THREE.InstancedMesh(holdFastGeo, holdFastMat, config.numKelp);
         scene.add(holdFastMesh);
-
+        
         // --- Fake Glass Tube Surface Waves ---
         const numWaves = 150; 
         const waveSegments = 60; 
@@ -446,20 +395,20 @@
         });
         const waveMesh = new THREE.Mesh(waveGeo, waveMat);
         scene.add(waveMesh);
-
+        
         const waveData = [];
         for(let i=0; i<numWaves; i++) {
             waveData.push({
-                baseX: (Math.random() - 0.5) * 600,
-                baseZ: (Math.random() - 0.5) * 600,
-                length: Math.random() * 400 + 200, // Very long lines stretching across X like wave crests
-                width: Math.random() * 0.2 + 0.05,
-                phase: Math.random() * Math.PI * 2,
-                speed: Math.random() * 8.0 + 4.0, // Steady travel speed across Z
-                rippleSpeed: Math.random() * 0.4 + 0.2
+                baseX: (R() - 0.5) * 600,
+                baseZ: (R() - 0.5) * 600,
+                length: R() * 400 + 200, // Very long lines stretching across X like wave crests
+                width: R() * 0.2 + 0.05,
+                phase: R() * Math.PI * 2,
+                speed: R() * 8.0 + 4.0, // Steady travel speed across Z
+                rippleSpeed: R() * 0.4 + 0.2
             });
         }
-
+        
         // --- Kelp Data & Color Attenuation Physics ---
         const kelpData = [];
         
@@ -470,59 +419,59 @@
         const stipeColors = stipeGeo.attributes.color.array;
         const bladeColors = bladeGeo.attributes.color.array;
         const deepWaterFilter = new THREE.Color(0x113355); 
-
+        
         for (let k = 0; k < config.numKelp; k++) {
-            const radius = Math.random() * 140; 
-            const theta = Math.random() * Math.PI * 2;
+            const radius = R() * 140; 
+            const theta = R() * Math.PI * 2;
             const startX = Math.cos(theta) * radius;
             const startZ = Math.sin(theta) * radius;
             
-            const hue = Math.random() * 0.05 + 0.08; 
-            const sat = Math.random() * 0.4 + 0.5;
-            const lit = Math.random() * 0.2 + 0.25;
+            const hue = R() * 0.05 + 0.08; 
+            const sat = R() * 0.4 + 0.5;
+            const lit = R() * 0.2 + 0.25;
             const baseColor = new THREE.Color().setHSL(hue, sat, lit);
-
+        
             // Heavily skewed distribution towards the mature canopy
-            const typeRand = Math.random();
+            const typeRand = R();
             const isUnderstory = typeRand < 0.10; 
             const isJuvenile = typeRand >= 0.10 && typeRand < 0.25; 
             const isMature = typeRand >= 0.25; 
             
             let height;
             if (isUnderstory) {
-                height = Math.random() * 15 + 3; 
+                height = R() * 15 + 3; 
             } else if (isJuvenile) {
                 // Skews the random generation higher towards the surface
-                height = Math.pow(Math.random(), 0.5) * (config.oceanDepth - 25) + 15;
+                height = Math.pow(R(), 0.5) * (config.oceanDepth - 25) + 15;
             } else {
-                height = config.oceanDepth * 1.35 + Math.random() * 30;
+                height = config.oceanDepth * 1.35 + R() * 30;
             }
-
-            const thickness = isUnderstory ? (Math.random() * 0.15 + 0.1) : 
-                              (isJuvenile ? (Math.random() * 0.05 + 0.08) : (Math.random() * 0.08 + 0.15)); 
-
+        
+            const thickness = isUnderstory ? (R() * 0.15 + 0.1) : 
+                              (isJuvenile ? (R() * 0.05 + 0.08) : (R() * 0.08 + 0.15)); 
+        
             // Kelp dynamically queries if there is a boulder here, so it never clips inside one
             const floorY = getEnvironmentHeight(startX, startZ);
             
             // EXACT HOLDFAST ALIGNMENT: 
             const hfScale = thickness * 4.0;
             const trueHoldfastHeight = 2.5 * hfScale;
-
+        
             kelpData.push({
                 // Sinks the stalk anchor deep into the holdfast cone so it doesn't look like it's balancing
                 anchor: new THREE.Vector3(startX, floorY + trueHoldfastHeight * 0.7, startZ), 
-                twistPhase: Math.random() * Math.PI * 2,
+                twistPhase: R() * Math.PI * 2,
                 height: height,
                 isMature: isMature,
                 stipeWidth: thickness,
                 bulbScale: isUnderstory ? thickness * 1.5 : thickness * 6.0, 
-                bladeWidth: isUnderstory ? Math.random() * 1.0 + 2.0 : Math.random() * 0.6 + 1.2, 
-                bladeLength: isUnderstory ? height * 0.6 : (isJuvenile ? height * 1.2 : config.oceanDepth * 0.8 + Math.random() * 20) 
+                bladeWidth: isUnderstory ? R() * 1.0 + 2.0 : R() * 0.6 + 1.2, 
+                bladeLength: isUnderstory ? height * 0.6 : (isJuvenile ? height * 1.2 : config.oceanDepth * 0.8 + R() * 20) 
             });
-
+        
             const stipeColorOffset = k * config.spinePoints * 4 * 3;
             const filteredBottomColor = baseColor.clone().lerp(deepWaterFilter, 0.8); 
-
+        
             for (let s = 0; s < config.spinePoints; s++) {
                 const depthRatio = s / (config.spinePoints - 1);
                 
@@ -532,13 +481,13 @@
                 } else {
                     c = baseColor.clone().lerp(new THREE.Color(0xffcc33), (depthRatio - 0.5) * 2.0);
                 }
-
+        
                 for(let v = 0; v < 4; v++) {
                     const idx = stipeColorOffset + (s * 4 + v) * 3;
                     stipeColors[idx] = c.r; stipeColors[idx+1] = c.g; stipeColors[idx+2] = c.b;
                 }
             }
-
+        
             const bulbDepthRatio = Math.min(1.0, height / config.oceanDepth);
             
             for(let b = 0; b < config.bladesPerKelp; b++) {
@@ -548,7 +497,7 @@
                 if (bulbDepthRatio < 0.9) {
                     bladeBaseColor.lerp(deepWaterFilter, 1.0 - bulbDepthRatio);
                 }
-
+        
                 const offset = bladeId * (config.bladeSegments + 1) * 2 * 3;
                 for(let s = 0; s <= config.bladeSegments; s++) {
                     const sColor = bladeBaseColor.clone().lerp(new THREE.Color(0x889933), (s/config.bladeSegments) * 0.3);
@@ -558,14 +507,14 @@
                     }
                 }
             }
-
+        
             dummyHF.position.set(startX, floorY, startZ); 
             dummyHF.scale.set(hfScale, hfScale, hfScale); 
-            dummyHF.rotation.set(0, Math.random() * Math.PI, 0); 
+            dummyHF.rotation.set(0, R() * Math.PI, 0); 
             dummyHF.updateMatrix();
             holdFastMesh.setMatrixAt(k, dummyHF.matrix);
         }
-
+        
         // --- Marine Life (Fish halved) ---
         const numFish = 50; 
         const fishGeo = new THREE.ConeGeometry(0.15, 2.0, 4); 
@@ -573,7 +522,7 @@
         const fishMat = new THREE.MeshLambertMaterial({ color: 0x88aacc, reflectivity: 0.8 }); 
         const fishMesh = new THREE.InstancedMesh(fishGeo, fishMat, numFish);
         scene.add(fishMesh);
-
+        
         const fishData = [];
         const schools = [
             new THREE.Vector3(20, 10, 10),  
@@ -584,21 +533,21 @@
         
         for(let i=0; i<numFish; i++) {
             fishData.push({
-                schoolCenter: schools[i % schools.length], angle: Math.random() * Math.PI * 2,
-                radius: Math.random() * 20 + 5, yOffset: Math.random() * Math.PI * 2,
-                speed: Math.random() * 0.02 + 0.015, pos: new THREE.Vector3()
+                schoolCenter: schools[i % schools.length], angle: R() * Math.PI * 2,
+                radius: R() * 20 + 5, yOffset: R() * Math.PI * 2,
+                speed: R() * 0.02 + 0.015, pos: new THREE.Vector3()
             });
         }
-
+        
         const particleCount = 720; 
         const particleGeo = new THREE.BufferGeometry();
         const partPositions = new Float32Array(particleCount * 3);
         const partSpeeds = new Float32Array(particleCount);
         for(let i=0; i<particleCount; i++) {
-            partPositions[i*3] = (Math.random() - 0.5) * 180;
-            partPositions[i*3+1] = Math.random() * config.oceanDepth - 5;
-            partPositions[i*3+2] = (Math.random() - 0.5) * 180;
-            partSpeeds[i] = Math.random() * 0.04 + 0.02; 
+            partPositions[i*3] = (R() - 0.5) * 180;
+            partPositions[i*3+1] = R() * config.oceanDepth - 5;
+            partPositions[i*3+2] = (R() - 0.5) * 180;
+            partSpeeds[i] = R() * 0.04 + 0.02; 
         }
         particleGeo.setAttribute('position', new THREE.BufferAttribute(partPositions, 3));
         
@@ -612,8 +561,9 @@
         const particleMat = new THREE.PointsMaterial({
             color: 0x99ccff, size: 0.8, map: createParticleTexture(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending 
         });
-        scene.add(new THREE.Points(particleGeo, particleMat));
-
+        const bubbles = new THREE.Points(particleGeo, particleMat);
+        scene.add(bubbles);
+        
         // --- Vector Field Logic ---
         function getFlowDirection(pos, time) {
             const f = config.fieldFrequency;
@@ -625,35 +575,43 @@
             
             return new THREE.Vector3(globalSwayX + turbX * 0.4, 1.0, globalSwayZ + turbZ * 0.4).normalize();
         }
+        
+        // ---- simulation state (integrated, so changing a speed never makes the scene jump)
+        let time = 0;            // water time  (advances at the current speed)
+        let orbitPhase = 0;      // ROV orbit angle
+        let vertPhase = 0;       // ROV vertical sweep
+        const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };   // interactive look offset
+        let lookAtTargetY = 0;
 
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        const clock = new THREE.Clock();
-
-        function animate() {
-            requestAnimationFrame(animate);
-            const time = clock.getElapsedTime() * config.currentSpeed;
+        function update(dt) {
+            const k60 = dt * 60;                   // original motion was tuned per 60 Hz frame
+            time += dt * P.current;
+            orbitPhase += dt * P.orbitSpeed;
+            vertPhase += dt * P.verticalSpeed;
 
             surfaceUniforms.time.value = time * 2.0;
 
-            const camTime = clock.getElapsedTime();
-            camera.position.x = Math.sin(camTime * config.rovOrbitSpeed) * config.rovRadius;
-            camera.position.z = Math.cos(camTime * config.rovOrbitSpeed) * config.rovRadius;
+            camera.position.x = Math.sin(orbitPhase) * P.radius;
+            camera.position.z = Math.cos(orbitPhase) * P.radius;
             
             const minHeight = 5;
             const maxHeight = config.oceanDepth - 10;
             const midHeight = (maxHeight + minHeight) / 2;
             const verticalAmplitude = (maxHeight - minHeight) / 2;
-            camera.position.y = midHeight + Math.sin(camTime * config.rovVerticalSpeed) * verticalAmplitude;
+            camera.position.y = midHeight + Math.sin(vertPhase) * verticalAmplitude;
             
-            const lookAtTargetY = camera.position.y + 5;
+            lookAtTargetY = camera.position.y + P.lookUp;
             camera.lookAt(0, lookAtTargetY, 0);
+            // interactive look-around eases back to the autopilot heading
+            if (!dragging) { look.tYaw *= Math.pow(0.25, dt); look.tPitch *= Math.pow(0.25, dt); }
+            const ease = 1 - Math.pow(0.02, dt);
+            look.yaw += (look.tYaw - look.yaw) * ease; look.pitch += (look.tPitch - look.pitch) * ease;
+            camera.rotateY(look.yaw); camera.rotateX(look.pitch);
 
-            document.getElementById('cam-pos').innerText = `X: ${camera.position.x.toFixed(1)}  Y: ${camera.position.y.toFixed(1)}  Z: ${camera.position.z.toFixed(1)}`;
-            document.getElementById('cam-target').innerText = `X: 0.0  Y: ${lookAtTargetY.toFixed(1)}  Z: 0.0`;
+            if (telemetryOn) {
+                camPosEl.textContent = `X: ${camera.position.x.toFixed(1)}  Y: ${camera.position.y.toFixed(1)}  Z: ${camera.position.z.toFixed(1)}`;
+                camTgtEl.textContent = `X: 0.0  Y: ${lookAtTargetY.toFixed(1)}  Z: 0.0`;
+            }
 
             const stipePosArray = stipeGeo.attributes.position.array;
             const bladePosArray = bladeGeo.attributes.position.array;
@@ -833,7 +791,7 @@
             // 2. Update Fish
             const fishTime = time * 3.0;
             for(let i=0; i<numFish; i++) {
-                const f = fishData[i]; f.angle += f.speed;
+                const f = fishData[i]; f.angle += f.speed * k60;
                 f.pos.x = f.schoolCenter.x + Math.cos(f.angle) * f.radius; f.pos.z = f.schoolCenter.z + Math.sin(f.angle) * f.radius; f.pos.y = f.schoolCenter.y + Math.sin(fishTime + f.yOffset) * 4;
                 const futureAngle = f.angle + 0.1;
                 const futurePos = new THREE.Vector3(f.schoolCenter.x + Math.cos(futureAngle) * f.radius, f.schoolCenter.y + Math.sin(fishTime + 0.1 + f.yOffset) * 4, f.schoolCenter.z + Math.sin(futureAngle) * f.radius);
@@ -846,17 +804,68 @@
             const pArray = particleGeo.attributes.position.array; const pPos = new THREE.Vector3();
             for(let i=0; i<particleCount; i++) {
                 pPos.set(pArray[i*3], pArray[i*3+1], pArray[i*3+2]); const flow = getFlowDirection(pPos, time);
-                pArray[i*3] += flow.x * 0.04 + Math.sin(time * 4 + i) * 0.03; pArray[i*3+1] += partSpeeds[i]; pArray[i*3+2] += flow.z * 0.04 + Math.cos(time * 4 + i) * 0.03;
+                pArray[i*3] += (flow.x * 0.04 + Math.sin(time * 4 + i) * 0.03) * k60; pArray[i*3+1] += partSpeeds[i] * k60; pArray[i*3+2] += (flow.z * 0.04 + Math.cos(time * 4 + i) * 0.03) * k60;
                 if (pArray[i*3+1] > config.oceanDepth) {
-                    pArray[i*3+1] = -5; pArray[i*3] = (Math.random() - 0.5) * 180; pArray[i*3+2] = (Math.random() - 0.5) * 180;
+                    pArray[i*3+1] = -5; pArray[i*3] = (R() - 0.5) * 180; pArray[i*3+2] = (R() - 0.5) * 180;
                 }
             }
             particleGeo.attributes.position.needsUpdate = true;
-
-            renderer.render(scene, camera);
         }
 
-        animate();
-    </script>
+        function render() { renderer.render(scene, camera); }
+
+
+        // ---- framing: one composition for landscape, one for portrait, blended in between
+        function resize(w, h) {
+            const pr = (EE.rendering || EE.exporting) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+            renderer.setPixelRatio(pr);
+            renderer.setSize(w, h, false);
+            camera.aspect = w / h;
+            camera.fov = EE.mix(P.fovLandscape, P.fovPortrait, EE.portraitness(w / h));
+            camera.updateProjectionMatrix();
+        }
+
+        function onParam(k, v) {
+            if (k === 'fog') scene.fog.density = v;
+            else if (k === 'sunlight') spotLight.intensity = v;
+            else if (k === 'shimmer') surfaceUniforms.glow.value = v;
+            else if (k === 'fish') fishMesh.visible = v;
+            else if (k === 'bubbles') bubbles.visible = v;
+            else if (k === 'fovLandscape' || k === 'fovPortrait') resize(EE.width, EE.height);
+        }
+        fishMesh.visible = P.fish; bubbles.visible = P.bubbles;
+        // Geometry rebuilt every frame: never let three.js cull it from a stale bounding sphere.
+        [stipeMesh, bladeMesh, waveMesh, bubbles, fishMesh, bulbMesh].forEach(m => { m.frustumCulled = false; });
+
+        // ---- light interaction (Interactive mode only)
+        const telemetryEl = document.getElementById('telemetry');
+        const camPosEl = document.getElementById('cam-pos'), camTgtEl = document.getElementById('cam-target');
+        let telemetryOn = false;
+        function toggleTelemetry() { telemetryOn = !telemetryOn; telemetryEl.hidden = !telemetryOn; }
+        function nudge(key, d) {
+            const def = { current: [0.05, 0.6] }[key];
+            P[key] = Math.max(def[0], Math.min(def[1], +(P[key] + d).toFixed(3)));
+            EE.toast('Current · ' + P[key].toFixed(2));
+        }
+        let dragging = null;
+        const cvs = renderer.domElement;
+        cvs.addEventListener('pointerdown', e => { if (!EE.interactive) return; dragging = EE.pointer(e); cvs.setPointerCapture(e.pointerId); });
+        cvs.addEventListener('pointermove', e => {
+            if (!dragging) return;
+            const p = EE.pointer(e);
+            look.tYaw = Math.max(-1.2, Math.min(1.2, look.tYaw - (p.x - dragging.x) * 0.004));
+            look.tPitch = Math.max(-0.6, Math.min(0.6, look.tPitch - (p.y - dragging.y) * 0.004));
+            dragging = p;
+        });
+        const endDrag = () => { dragging = null; };
+        cvs.addEventListener('pointerup', endDrag); cvs.addEventListener('pointercancel', endDrag);
+        cvs.addEventListener('wheel', e => {
+            if (!EE.interactive) return;
+            e.preventDefault();
+            P.radius = Math.max(25, Math.min(100, P.radius * (1 + e.deltaY * 0.001)));
+        }, { passive: false });
+
+        EE.start();
+</script>
 </body>
 </html>
