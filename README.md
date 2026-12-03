@@ -1,15 +1,11 @@
-# Bull Kelp Dive
+Bull Kelp Dive is the Water work in Essential Elements, a suite of five real-time generative pieces on the classical elements. Its subject is bull kelp (Nereocystis luetkeana), the canopy-forming seaweed of the northeast Pacific. A single plant can reach about 36 metres. It anchors to rock with a holdfast, rises on one hollow stipe, and ends in a gas-filled float from which its blades stream. It is an annual: each forest grows from the seafloor to the surface in a single season, at rates documented at around 25 centimetres a day.
 
-A survey dive through an algorithmically grown bull kelp forest, shot the way a research ROV would shoot it — orbiting slowly through the water column, never quite still.
+That speed, and that impermanence, are the work’s starting point. Here the forest is regrown not each season but every frame. Each of the 120 plants is drawn as a path through a mathematical field of flowing water. Its stalk climbs segment by segment, bent by the current at each step, then held firm near the holdfast and pulled sideways near the surface, where mature plants lay their blades into a floating canopy. Color carries the physics of light in water. Stalks begin in a muted, blue-filtered tone at depth and warm toward gold as they near the sun.
 
-Every kelp plant is grown from the same rule, not hand-placed: a gas-filled bulb anchors each stipe, holding a ribbon of blades upright toward the light the way a real pneumatocyst does, understory juveniles kept short and thick while canopy adults stretch toward the surface. Color is never assigned directly — it's computed per blade segment, gold pooling near each bulb and fading to a mossy olive toward the tips, then the whole plant is pulled toward a cold blue-black filter with depth, exactly the way sunlight itself gets absorbed the deeper it travels through water. A single shafted spotlight stands in for that sunlight, cutting visible light rays down through drifting marine snow.
+The viewer’s position is that of a remotely operated vehicle, the kind of robotic camera marine scientists use to survey kelp beds. It follows a helical pattern, orbiting the center of the forest while slowly rising toward the canopy and diving back toward the boulders, urchins and sea stars of the floor. The path is automated and indifferent, a survey rather than a story, and the composition emerges from where the machine happens to be.
 
-Nothing in the forest is static. A shared current field sways every blade and stipe together, boulders and urchins and a lone ochre sea star sit fixed on a rocky, noise-displaced floor, and fish move in loose schools that circle and reform rather than swim a fixed path. The camera itself never settles into a static shot — it drifts on its own slow orbit and vertical rise and fall, the way an autonomous survey vehicle would cover a reef.
+Each forest grows from a numerical seed, so the same seed always grows the same forest, while a new seed grows a forest never seen before. The motion of water, fish and drifting particles never settles into a loop. Shown in gallery mode, the work runs autonomously and indefinitely. In interactive mode, visitors can turn the camera and move closer before the ROV gently resumes its course.
 
-It's less a rendered scene than a small, self-sustaining ecosystem simulation: give the rules enough variables — depth, current, light falloff — and the forest holds together as something that reads as alive rather than placed.
+Bull Kelp Dive sits between documentation and invention. It borrows the instruments of marine survey and the biology of a real organism to build a place that exists only while it is being computed.
 
-Built with Three.js, running entirely in the browser — no build step, no external dependencies beyond the bundled `three.min.js`.
-
-## Viewing
-
-Open `index.html` directly, or visit the GitHub Pages URL once published.
+Sources: Nereocystis luetkeana (size, holdfast, float, annual habit) · Duncan 1973, In situ studies of growth and pigmentation of Nereocystis luetkeana (average 25 cm/day 
